@@ -1,99 +1,46 @@
 <!doctype html>
 <html lang="zh-CN">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>小车寻路实验 · Project Lab</title>
-<style>
-*{box-sizing:border-box}
-body{background:#0c1926;color:#f5f4e9;font:16px/1.6 system-ui,sans-serif;margin:0}
-main{width:min(92%,640px);margin:5vh auto}
-header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
-header,footer,a{color:#91aabd;font:14px monospace}
-h1{margin:24px 0 4px;font-size:clamp(28px,6vw,42px)}
-p{color:#b3c9d8;margin:0 0 20px}
-#board{display:grid;grid-template-columns:repeat(11,1fr);gap:4px}
-button{font:inherit;color:inherit;cursor:pointer;border:0;background:#21374c;border-radius:7px}
-#board button{aspect-ratio:1;padding:0;position:relative;font:bold clamp(14px,4vw,24px) monospace}
-.wall{background:repeating-linear-gradient(135deg,#627a90 0 6px,#526980 6px 10px)}
-.path{background:#19474d}
-.path:before{content:'';position:absolute;inset:41%;background:#61e5cd;border-radius:50%}
-.start,#go,.car{background:#61e5cd;color:#09212b}
-.goal{background:#ffb469;color:#291904}
-button:focus-visible,button:enabled:hover{outline:2px solid white;z-index:1}
-button:disabled{cursor:default}
-nav{margin:20px 0}
-nav button{flex:1;padding:10px 0}
-#go{font-weight:bold}
-output{display:block;color:#61e5cd;margin:16px 0}
-footer{border-top:1px solid #32465a;padding-top:18px}
-</style>
+<meta name="theme-color" content="#0b1019">
+<title>Switchback · 路径规划对比实验</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
 <main>
-<header><b>PROJECT LAB / 01</b><span>BFS · 11 × 7</span></header>
-<h1>小车寻路实验</h1>
-<p>点击格子添加或移除障碍，帮小车从 A 到 B。每次只能上下左右走一格。</p>
-<div id="board"></div>
-<output id="status"></output>
-<nav><button id="go">出发</button><button id="clear">清空障碍</button><button id="reset">恢复示例</button></nav>
-<footer><span>WULIAO796</span><a href="https://github.com/wuliao796/project-lab">查看源码 ↗</a></footer>
+  <header><div class="brand"><svg width="34" height="26" viewBox="0 0 34 26" aria-hidden="true"><path d="M1 23L12 3H20L9 23ZM14 23L25 3H33L22 23Z" fill="#ff7048"/></svg>Switchback</div>
+    <a href="https://github.com/wuliao796/project-lab">GitHub ↗</a>
+  </header>
+  <section class="intro">
+    <h1>多走几步，会更快吗？</h1>
+    <p>对比两条路线。点按或拖动编辑障碍，调整转弯耗时，再让两辆车同时出发。</p>
+  </section>
+  <div class="lab">
+    <section class="map">
+      <div class="toolbar"><label>场景 <select id="scene"><option>交错通道</option><option>仓库货架</option><option>空白地图</option></select></label>
+      <button id="reset">↺ 重置</button></div>
+      <div class="grid" id="grid">
+        <div id="cells"></div>
+        <svg id="routes" viewBox="0 0 840 520" aria-hidden="true"></svg>
+      </div>
+      <div class="legend"><span><b>A</b> 起点</span><span><b>B</b> 终点</span><span>▧ 障碍</span><time id="clock">0.0 s</time></div>
+    </section>
+    <section class="panel">
+      <div class="result" id="short"></div>
+      <div class="result" id="fast"></div>
+      <div class="settings">
+        <label for="penalty">每次转弯耗时 <output id="value"></output></label>
+        <input id="penalty" type="range" min="0" max="5" step="0.5" value="2">
+        <div class="scale"><span>0 s</span><span>直行每格 1 秒</span><span>5 s</span></div>
+      </div>
+      <div id="summary" role="status"></div>
+      <button id="play">▶　开始对比</button>
+    </section>
+  </div>
+  <footer>四向移动 · 初始朝向不限 · 以 6 倍速播放 <a href="https://github.com/wuliao796/project-lab#模型与算法">模型与算法 ↗</a></footer>
 </main>
 <script src="path.js"></script>
-<script>
-const width = 11, height = 7, start = 56, goal = 20;
-const board = document.querySelector('#board');
-const info = document.querySelector('#status');
-const go = document.querySelector('#go');
-const example = [3,14,25,36,47,58,18,29,40,51,62,73];
-let walls = new Set(example), path, timer;
-const cells = Array.from({length: width * height}, (_, i) => {
-  const cell = document.createElement('button');
-  cell.disabled = i === start || i === goal;
-  cell.onclick = () => {
-    if (walls.has(i)) walls.delete(i);
-    else walls.add(i);
-    plan();
-  };
-  board.append(cell);
-  return cell;
-});
-
-function draw(car) {
-  cells.forEach((cell, i) => {
-    const kind = i === car ? 'car' : i === start ? 'start' : i === goal ? 'goal'
-      : walls.has(i) ? 'wall' : path.includes(i) ? 'path' : 'empty';
-    cell.className = kind;
-    cell.textContent = ({car:'◉',start:'A',goal:'B'})[kind] || '';
-    const label = {car:'小车',start:'起点',goal:'终点',wall:'障碍',path:'路线',empty:'空地'}[kind];
-    cell.setAttribute('aria-label', (Math.floor(i/width)+1)+'行'+(i%width+1)+'列 '+label);
-  });
-}
-
-function plan() {
-  clearInterval(timer);
-  path = shortestPath(width, height, walls, start, goal);
-  draw();
-  go.disabled = !path.length;
-  go.textContent = '出发';
-  info.textContent = path.length ? '最短路线 · '+(path.length-1)+' 步' : '无路可走，试试移开一块障碍。';
-}
-
-go.onclick = () => {
-  let step = 0;
-  go.disabled = true;
-  draw(start);
-  timer = setInterval(() => {
-    draw(path[++step]);
-    info.textContent = '行进中 · '+step+' / '+(path.length-1);
-    if (step === path.length-1) {
-      clearInterval(timer);
-      info.textContent = '已到达 B · 共走了 '+step+' 步';
-      go.disabled = false;
-      go.textContent = '再跑一次';
-      draw();
-    }
-  }, 160);
-};
-document.querySelector('#clear').onclick = () => { walls.clear(); plan(); };
-document.querySelector('#reset').onclick = () => { walls = new Set(example); plan(); };
-plan();
-</script>
+<script src="app.js"></script>
+</body>
 </html>
