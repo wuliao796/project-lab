@@ -72,6 +72,11 @@ function routeLayer() {
     svg += '<polyline points="'+path.map(point).join(' ')+'" fill="none" stroke="'+colors[i]+
       '" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" '+
       (i ? '' : 'stroke-dasharray="9 9"')+'/>';
+    for (let k=1; k<path.length-1; k++) {
+      if (path[k]-path[k-1] === path[k+1]-path[k]) continue;
+      const [x,y] = point(path[k]);
+      svg += '<circle cx="'+x+'" cy="'+y+'" r="6" fill="#121e2e" stroke="'+colors[i]+'" stroke-width="3"/>';
+    }
     svg += '<g id="car'+i+'"><circle r="24" fill="'+colors[i]+'" opacity=".2"/><circle r="15" fill="'+colors[i]+'" stroke="#0b1019" stroke-width="3"/>'+
       '<path d="M-5 -6L6 0L-5 6Z" fill="#0b1019"/></g></g>';
   });
@@ -114,13 +119,22 @@ function render(t) {
   elapsed = t;
   $('clock').textContent = t.toFixed(1)+' s';
   plans.forEach(({frames,time},i) => {
-    const title = $(i?'fast':'short').querySelector('small');
-    title.textContent = t === 0 ? (i?'DIJKSTRA':'BFS') : t >= time ? '已到达' : t.toFixed(1)+' s';
+    const result = $(i?'fast':'short');
+    const title = result.querySelector('small');
+    const other = plans[1-i].time;
+    result.classList.remove('turning');
+    result.classList.toggle('winner',t > 0 && t >= time && time < other);
+    title.textContent = t === 0 ? (i?'DIJKSTRA':'BFS') :
+      t < time ? t.toFixed(1)+' s' : time === other ? '同时到达' : time < other ? '率先到达' : '已到达';
     const car = $('car'+i);
     car.style.display = t <= 0 || t >= time ? 'none' : '';
     if (t <= 0 || t >= time) return;
     const k = frames.findIndex(f => f.time > t);
     const a = frames[k-1], b = frames[k];
+    if (a.cell === b.cell) {
+      result.classList.add('turning');
+      title.textContent = '转弯 '+(b.time-t).toFixed(1)+' s';
+    }
     const [x,y] = point(a.cell), [u,v] = point(b.cell);
     const ratio = (t-a.time)/(b.time-a.time);
     const [nx,ny] = point(a.cell === b.cell ? frames[k+1].cell : b.cell);
